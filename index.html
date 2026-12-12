@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>災害復興GISデータ エディタ</title>
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>災害復興GISデータ エディタ</h1>
+  <form id="repo-form">
+    <input id="repo-input" placeholder="リポジトリ名（例 drgis-2026-kumamoto-eq-temporaryhousing）" size="44">
+    <select id="table-select" hidden></select>
+    <button type="submit">読み込む</button>
+  </form>
+  <div class="spacer"></div>
+  <button id="login-btn" type="button">GitHubトークン</button>
+</header>
+
+<main>
+  <div id="map"></div>
+  <aside id="side">
+    <section id="status-box" class="box"></section>
+
+    <section class="box" id="tools" hidden>
+      <div class="row">
+        <button id="add-btn" type="button">＋ 点を追加</button>
+        <input id="search" type="search" placeholder="検索（ID・名称など）">
+      </div>
+      <ul id="list"></ul>
+    </section>
+
+    <section class="box" id="editor" hidden>
+      <div class="row head">
+        <strong id="editor-title"></strong>
+        <button id="close-btn" type="button" title="閉じる">×</button>
+      </div>
+      <p class="hint">点はドラッグで移動できます。</p>
+      <form id="attr-form"></form>
+      <div class="row">
+        <button id="revert-btn" type="button">この点の変更を取り消す</button>
+        <button id="delete-btn" type="button" class="danger">この点を削除</button>
+      </div>
+    </section>
+
+    <section class="box" id="changes" hidden>
+      <h2>変更点 <span id="change-count"></span></h2>
+      <div id="change-list"></div>
+      <div id="errors"></div>
+      <label>PRのタイトル<input id="pr-title"></label>
+      <label>説明（任意）<textarea id="pr-note" rows="3" placeholder="例：2026年12月の現地調査で位置を修正"></textarea></label>
+      <button id="pr-btn" type="button" class="primary">プルリクエストを作成</button>
+    </section>
+  </aside>
+</main>
+
+<dialog id="token-dialog">
+  <form method="dialog">
+    <h2>GitHubトークン</h2>
+    <p>プルリクエストの作成に、GitHubの fine-grained personal access token を使います。
+      対象：masumura-lab の各リポジトリ、権限：Contents（Read and write）と Pull requests（Read and write）。
+      <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">トークンを発行する</a></p>
+    <input id="token-input" type="password" placeholder="github_pat_..." size="50" autocomplete="off">
+    <label class="inline"><input id="token-remember" type="checkbox" checked> このブラウザに保存する</label>
+    <p id="token-user" class="hint"></p>
+    <div class="row">
+      <button value="clear" id="token-clear" type="submit">削除</button>
+      <div class="spacer"></div>
+      <button value="cancel" type="submit">閉じる</button>
+      <button value="save" id="token-save" type="submit" class="primary">保存</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/js-yaml@4.1.0/dist/js-yaml.min.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
