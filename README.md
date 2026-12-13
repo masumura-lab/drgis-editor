@@ -6,7 +6,7 @@
 
 ## 使い方
 
-1. 右上の「GitHubトークン」に、fine-grained personal access token を入れます（下記）。
+1. 右上の「ログイン」に、GitHub の fine-grained personal access token（画面では「アクセスキー」）を入れます（下記）。閲覧だけなら不要です。
 2. 上のプルダウンからデータセットを選びます（GitHubトピック `drgis` が付いたリポジトリ。地図で編集できる表がないものは選べません）。URLで直接指定することもできます。
    `https://masumura-lab.github.io/drgis-editor/?repo=drgis-2026-kumamoto-eq-temporaryhousing`
 3. 地図の点または右の一覧をクリックすると、属性の編集欄が開きます。
@@ -16,8 +16,9 @@
    - 「この点を削除」で削除
    - 「表」ボタンで地図の下に表を開きます。列見出しで並べ替え、行を押すと地図でその点へ移動、セルをダブルクリックで直接編集できます（Enterで確定、Escで取り消し）。境目のドラッグで高さを変えられます
    - 背景地図は右上で、地理院地図（標準・淡色）、航空写真（地理院・全国最新写真）、OpenStreetMap から選べます
-   - 点を選ぶと「ストリートビュー」（Google マップを別タブで開く。[Maps URLs](https://developers.google.com/maps/documentation/urls/get-started) を使うため API キーは不要）と「地理院地図」のリンクが出ます
-4. 右下の「変更点」で内容を確かめ、「プルリクエストを作成」を押します。
+   - 地図右上の「好きな場所のストリートビュー」を押してから地図をクリックすると、その場所のストリートビューを開きます
+   - 点を選ぶと「ストリートビューで見る」（Google マップを別タブで開く。[Maps URLs](https://developers.google.com/maps/documentation/urls/get-started) を使うため API キーは不要）と「地理院地図」のリンクが出ます
+4. 右下の「変更内容」で確かめ、「変更提案を送信」を押します（GitHub のプルリクエストになります。画面では GitHub の用語を使わずに表示しています）。
    作業ブランチ `edit/日時-ユーザー名` に CSV をコミットし、変更点の一覧を本文に入れた PR を作ります。
 5. GitHub で PR を確認してマージします。リポジトリの Actions（drgis-workflows）が検証し、版を上げていればリリースします。
 

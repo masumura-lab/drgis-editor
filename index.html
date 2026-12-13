@@ -20,7 +20,7 @@
   </form>
   <div class="spacer"></div>
   <a class="header-link" href="https://masumura-lab.jp/dr_gis/" target="_blank" rel="noopener">アーカイブ</a>
-  <button id="login-btn" type="button" class="btn">GitHubトークン</button>
+  <button id="login-btn" type="button" class="btn">ログイン</button>
 </header>
 
 <main>
@@ -58,8 +58,8 @@
         <button id="close-btn" type="button" class="btn small" title="閉じる">×</button>
       </div>
       <div class="row links">
-        <a id="sv-link" target="_blank" rel="noopener">ストリートビュー</a>
-        <a id="gsi-link" target="_blank" rel="noopener">地理院地図</a>
+        <a id="sv-link" class="btn sv-btn" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="12" cy="4.5" r="2.5" fill="currentColor"/><path d="M8.5 9.5c0-1.1.9-2 2-2h3c1.1 0 2 .9 2 2V15h-1.8v7h-3.4v-7H8.5z" fill="currentColor"/></svg><span>ストリートビューで見る</span></a>
+        <a id="gsi-link" class="btn" target="_blank" rel="noopener">地理院地図で見る</a>
       </div>
       <p class="hint">赤いマーカーをドラッグすると位置を動かせます。</p>
       <form id="attr-form"></form>
@@ -70,27 +70,32 @@
     </section>
 
     <section class="box" id="changes" hidden>
-      <h2>変更点 <span id="change-count"></span></h2>
+      <h2>変更内容 <span id="change-count"></span></h2>
       <div id="change-list"></div>
       <div id="errors"></div>
-      <label>PRのタイトル<input id="pr-title"></label>
-      <label>説明（任意）<textarea id="pr-note" rows="3" placeholder="例：2026年12月の現地調査で位置を修正"></textarea></label>
-      <button id="pr-btn" type="button" class="btn primary">プルリクエストを作成</button>
+      <label>変更の要約（1行）<input id="pr-title"></label>
+      <label>補足（任意）<textarea id="pr-note" rows="3" placeholder="例：2026年12月の現地調査で位置を修正"></textarea></label>
+      <button id="pr-btn" type="button" class="btn primary wide">変更提案を送信</button>
+      <p class="hint">送信した変更は、管理者が確認してからデータに反映されます。</p>
     </section>
   </aside>
 </main>
 
 <dialog id="token-dialog">
   <form method="dialog">
-    <h2>GitHubトークン</h2>
-    <p>プルリクエストの作成に、GitHubの fine-grained personal access token を使います。
-      対象：masumura-lab の各リポジトリ、権限：Contents（Read and write）と Pull requests（Read and write）。
-      <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">トークンを発行する</a></p>
-    <input id="token-input" type="password" placeholder="github_pat_..." size="50" autocomplete="off">
-    <label class="inline"><input id="token-remember" type="checkbox" checked> このブラウザに保存する</label>
+    <h2>ログイン</h2>
+    <p>変更を送るには、GitHub（データを保管しているサービス）の「アクセスキー」が必要です。閲覧だけなら不要です。</p>
+    <ol class="steps">
+      <li>GitHubにログインして、<a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">アクセスキーの発行ページ</a>を開きます。</li>
+      <li>「Resource owner」で <b>masumura-lab</b> を選び、「Repository access」で対象のデータ（またはAll repositories）を選びます。</li>
+      <li>「Permissions」の <b>Contents</b> と <b>Pull requests</b> を「Read and write」にして発行します。</li>
+      <li>表示された <code>github_pat_</code> で始まる文字列を、下の欄に貼り付けます。</li>
+    </ol>
+    <input id="token-input" type="password" placeholder="github_pat_..." autocomplete="off">
+    <label class="inline"><input id="token-remember" type="checkbox" checked> このブラウザに保存する（共用のパソコンでは外してください）</label>
     <p id="token-user" class="hint"></p>
     <div class="row">
-      <button value="clear" id="token-clear" type="submit" class="btn">削除</button>
+      <button value="clear" id="token-clear" type="submit" class="btn">ログアウト</button>
       <div class="spacer"></div>
       <button value="cancel" type="submit" class="btn">閉じる</button>
       <button value="save" id="token-save" type="submit" class="btn primary">保存</button>
