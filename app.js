@@ -140,14 +140,26 @@ map.addControl(new maplibregl.ScaleControl(), 'bottom-left');
 
 const PEGMAN = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="12" cy="4.5" r="2.5" fill="currentColor"/><path d="M8.5 9.5c0-1.1.9-2 2-2h3c1.1 0 2 .9 2 2V15h-1.8v7h-3.4v-7H8.5z" fill="currentColor"/></svg>';
 
-// 右上の設定（背景地図・ラベル）
+const LAYERS_ICON = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 3 2 8.5l10 5.5 10-5.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="m2 12.5 10 5.5 10-5.5M2 16.5 12 22l10-5.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>';
+
+// 右上の設定（背景地図・ラベル）。ふだんはアイコンだけにして、押したときだけ開く
 class MapPanel {
   onAdd() {
     const div = document.createElement('div');
-    div.className = 'maplibregl-ctrl map-panel';
+    div.className = 'maplibregl-ctrl map-tools';
     div.innerHTML = `
-      <label><span>背景地図</span><select id="basemap-select" class="select">${BASEMAPS.map(b => `<option value="${b.id}">${b.label}</option>`).join('')}</select></label>
-      <label><span>ラベル</span><select id="label-select" class="select"></select></label>`;
+      <button type="button" class="icon-btn" id="panel-btn" aria-expanded="false" aria-controls="map-panel" title="背景地図とラベル">${LAYERS_ICON}</button>
+      <div class="map-panel" id="map-panel" hidden>
+        <label><span>背景地図</span><select id="basemap-select" class="select">${BASEMAPS.map(b => `<option value="${b.id}">${b.label}</option>`).join('')}</select></label>
+        <label><span>ラベル</span><select id="label-select" class="select"></select></label>
+      </div>
+      <button type="button" class="icon-btn" id="sv-mode-btn" aria-pressed="false" title="ストリートビュー：押してから地図をクリックすると、その場所のストリートビューを開きます">${PEGMAN}</button>`;
+    const panel = div.querySelector('#map-panel'), btn = div.querySelector('#panel-btn');
+    const setOpen = open => { panel.hidden = !open; btn.setAttribute('aria-expanded', open); btn.classList.toggle('active', open); };
+    btn.onclick = e => { e.stopPropagation(); setOpen(panel.hidden); };
+    // パネルの外を押したら閉じる
+    document.addEventListener('pointerdown', e => { if (!panel.hidden && !div.contains(e.target)) setOpen(false); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && !panel.hidden) setOpen(false); });
     const sel = div.querySelector('#basemap-select');
     sel.value = startBase;
     sel.onchange = () => {
@@ -159,24 +171,12 @@ class MapPanel {
       if (state.table) localStorage.setItem(`drgis-label:${state.repo}:${state.table.id}`, state.mapLabel);
       drawPoints();
     };
+    div.querySelector('#sv-mode-btn').onclick = () => setSvMode(!state.svMode);
     return div;
   }
   onRemove() {}
 }
 map.addControl(new MapPanel(), 'top-right');
-
-// 地図上の好きな場所のストリートビューを開く
-class StreetViewControl {
-  onAdd() {
-    const div = document.createElement('div');
-    div.className = 'maplibregl-ctrl sv-ctrl';
-    div.innerHTML = `<button type="button" id="sv-mode-btn" class="btn sv-btn" title="押してから地図をクリックすると、その場所のストリートビューを開きます">${PEGMAN}<span>好きな場所のストリートビュー</span></button>`;
-    div.firstChild.onclick = () => setSvMode(!state.svMode);
-    return div;
-  }
-  onRemove() {}
-}
-map.addControl(new StreetViewControl(), 'top-right');
 
 function svUrl(lat, lon) {
   return `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${Number(lat).toFixed(6)},${Number(lon).toFixed(6)}`;
@@ -185,8 +185,10 @@ function svUrl(lat, lon) {
 function setSvMode(on) {
   state.svMode = on;
   if (on && state.addMode) setAddMode(false);
-  $('sv-mode-btn').classList.toggle('active', on);
-  $('sv-mode-btn').querySelector('span').textContent = on ? '地図をクリック（Escで中止）' : '好きな場所のストリートビュー';
+  const b = $('sv-mode-btn');
+  b.classList.toggle('active', on);
+  b.setAttribute('aria-pressed', on);
+  b.title = on ? '地図をクリックすると、その場所のストリートビューを開きます（Escで中止）' : 'ストリートビュー：押してから地図をクリックすると、その場所のストリートビューを開きます';
   map.getCanvas().style.cursor = on ? 'crosshair' : '';
 }
 
