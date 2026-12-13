@@ -20,7 +20,7 @@ const state = {
 // 「GitHubでログイン」：研究室の GitHub App で承認し、さくらの中継（auth/*.php）でトークンを受け取る。
 // トークンは8時間で切れるので、refresh token（6か月）で自動更新する。
 // アクセスキー（fine-grained PAT）を貼る方法も上級者向けに残す。
-const AUTH_BASE = 'https://masumura-lab.jp/drgis-auth';
+const AUTH_BASE = 'https://masumura-lab.jp/dr_gis/drgis-auth';
 
 function authStore() { return sessionStorage.getItem('drgis-token') ? sessionStorage : localStorage; }
 function token() { return sessionStorage.getItem('drgis-token') || localStorage.getItem('drgis-token') || ''; }

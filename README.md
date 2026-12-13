@@ -36,7 +36,7 @@ metadata.yml の `tables[]` に `lat_column` と `lon_column` を持つ表（1�
 
 「GitHubでログイン」は、研究室の GitHub App のユーザー認証を使います。
 GitHub は、承認後にトークンを受け取る手順で秘密鍵（Client secret）を求め、ブラウザからは直接呼べないため、
-さくらに置いた小さな中継（`auth/` の PHP、https://masumura-lab.jp/drgis-auth/）を通します。中継はトークンを保存しません。
+さくらに置いた小さな中継（`auth/` の PHP、https://masumura-lab.jp/dr_gis/drgis-auth/）を通します。中継はトークンを保存しません。
 
 - トークンは8時間で切れ、エディタが refresh token（6か月）で自動更新します。6か月使わなかったときだけ、もう一度ログインします。
 - トークンはこのブラウザの localStorage（「ログインしたままにする」を外すとタブを閉じるまで）にだけ置かれます。
@@ -46,7 +46,7 @@ GitHub は、承認後にトークンを受け取る手順で秘密鍵（Client 
 
 1. 組織の Settings → Developer settings → GitHub Apps → **New GitHub App**
    - GitHub App name：`drgis-editor`（任意）、Homepage URL：https://masumura-lab.github.io/drgis-editor/
-   - Callback URL：`https://masumura-lab.jp/drgis-auth/callback.php`
+   - Callback URL：`https://masumura-lab.jp/dr_gis/drgis-auth/callback.php`
    - **Expire user authorization tokens** にチェック（既定のまま）。Request user authorization during installation・Device flow はオフ
    - Webhook：Active のチェックを外す
    - Repository permissions：**Contents** Read and write、**Pull requests** Read and write（Metadata は自動で Read-only）
@@ -57,7 +57,7 @@ GitHub は、承認後にトークンを受け取る手順で秘密鍵（Client 
    - Variables：`DRGIS_APP_CLIENT_ID` に Client ID
    - Secrets：`DRGIS_APP_CLIENT_SECRET` に Client secret
    - さくらの `SAKURA_SSH_KEY` / `SAKURA_KNOWN_HOSTS` / `SAKURA_HOST` / `SAKURA_USER` は組織のものを使います（このリポジトリから使えるようにしておく）
-5. Actions → **auth** → Run workflow。`~/www/lab/drgis-auth/` に PHP と config.php（秘密鍵入り、直接は開けない）が置かれます
+5. Actions → **auth** → Run workflow。`~/www/lab/dr_gis/drgis-auth/` に PHP と config.php（秘密鍵入り、直接は開けない）が置かれます
 
 ### アクセスキー（上級者向け）
 
