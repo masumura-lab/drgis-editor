@@ -171,3 +171,7 @@ dialog input[type=password] { width: 100%; }
   .app-header select { max-width: 92vw; }
   .table-bar .hint { display: none; }
 }
+.gh-login { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 8px 0 4px; }
+details.pat { margin: 12px 0 4px; border-top: 1px solid var(--gray-200); padding-top: 8px; }
+details.pat summary { cursor: pointer; color: var(--gray-700); font-size: 13px; }
+details.pat .row input { flex: 1; }

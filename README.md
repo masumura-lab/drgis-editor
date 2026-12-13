@@ -6,7 +6,7 @@
 
 ## 使い方
 
-1. 右上の「ログイン」に、GitHub の fine-grained personal access token（画面では「アクセスキー」）を入れます（下記）。閲覧だけなら不要です。
+1. 右上の「ログイン」→「GitHubでログイン」を押し、GitHub の画面で承認します（初回だけ）。閲覧だけなら不要です。編集できるのは、研究室から招待されたリポジトリだけです。
 2. 上のプルダウンからデータセットを選びます（GitHubトピック `drgis` が付いたリポジトリ。地図で編集できる表がないものは選べません）。URLで直接指定することもできます。
    `https://masumura-lab.github.io/drgis-editor/?repo=drgis-2026-kumamoto-eq-temporaryhousing`
 3. 地図の点または右の一覧をクリックすると、属性の編集欄が開きます。
@@ -32,15 +32,38 @@ metadata.yml の `tables[]` に `lat_column` と `lon_column` を持つ表（1�
 - 同じ内容を持つ GeoJSON や集計 CSV は、各リポジトリの Actions で CSV から作り直す前提です。
 - 列の追加・削除や、線・面の編集はできません。
 
-## GitHubトークンの作り方
+## ログインのしくみ
 
-1. https://github.com/settings/personal-access-tokens/new を開く
-2. Resource owner：`masumura-lab`、Repository access：編集したいリポジトリ（または All repositories）
-3. Permissions → Repository permissions：**Contents** を Read and write、**Pull requests** を Read and write
-4. 発行されたトークン（`github_pat_...`）をエディタに貼る
+「GitHubでログイン」は、研究室の GitHub App のユーザー認証を使います。
+GitHub は、承認後にトークンを受け取る手順で秘密鍵（Client secret）を求め、ブラウザからは直接呼べないため、
+さくらに置いた小さな中継（`auth/` の PHP、https://masumura-lab.jp/drgis-auth/）を通します。中継はトークンを保存しません。
 
-トークンはこのブラウザの localStorage（「保存する」を外すとタブを閉じるまで）にだけ置かれ、GitHub API 以外には送られません。共用のPCでは保存しないでください。
-組織の設定で fine-grained token が承認制になっている場合は、組織の管理者が承認するまで使えません。
+- トークンは8時間で切れ、エディタが refresh token（6か月）で自動更新します。6か月使わなかったときだけ、もう一度ログインします。
+- トークンはこのブラウザの localStorage（「ログインしたままにする」を外すとタブを閉じるまで）にだけ置かれます。
+- 権限は「App を入れたリポジトリ」と「その人が書き込めるリポジトリ」の重なりだけです。招待されていない人はログインできても変更を送れません。
+
+### 管理者の設定（初回だけ）
+
+1. 組織の Settings → Developer settings → GitHub Apps → **New GitHub App**
+   - GitHub App name：`drgis-editor`（任意）、Homepage URL：https://masumura-lab.github.io/drgis-editor/
+   - Callback URL：`https://masumura-lab.jp/drgis-auth/callback.php`
+   - **Expire user authorization tokens** にチェック（既定のまま）。Request user authorization during installation・Device flow はオフ
+   - Webhook：Active のチェックを外す
+   - Repository permissions：**Contents** Read and write、**Pull requests** Read and write（Metadata は自動で Read-only）
+   - Where can this GitHub App be installed?：Only on this account
+2. 作成後の画面で **Client ID** を控え、**Generate a new client secret** で Client secret を作って控える
+3. 左の **Install App** → masumura-lab にインストール（All repositories か、drgis のリポジトリを選ぶ）
+4. このリポジトリ（または組織）の Settings → Secrets and variables → Actions
+   - Variables：`DRGIS_APP_CLIENT_ID` に Client ID
+   - Secrets：`DRGIS_APP_CLIENT_SECRET` に Client secret
+   - さくらの `SAKURA_SSH_KEY` / `SAKURA_KNOWN_HOSTS` / `SAKURA_HOST` / `SAKURA_USER` は組織のものを使います（このリポジトリから使えるようにしておく）
+5. Actions → **auth** → Run workflow。`~/www/lab/drgis-auth/` に PHP と config.php（秘密鍵入り、直接は開けない）が置かれます
+
+### アクセスキー（上級者向け）
+
+GitHub App を使わず、fine-grained personal access token を貼って入ることもできます。
+https://github.com/settings/personal-access-tokens/new で Resource owner を `masumura-lab` にし、
+**Contents** と **Pull requests** を Read and write にして発行します。
 
 ## 開発
 
@@ -52,7 +75,7 @@ metadata.yml の `tables[]` に `lat_column` と `lon_column` を持つ表（1�
 - CSV：Papa Parse（読み込んだときの改行コード・BOM・列順・引用符を保って書き戻します）
 - YAML：js-yaml
 
-今後の予定：GitHub でログイン（OAuth）の追加。
+- ログイン中継：`auth/`（PHP、`.github/workflows/auth.yml` でさくらへ転送）
 
 ## ライセンス
 
