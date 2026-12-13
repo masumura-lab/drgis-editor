@@ -6,7 +6,7 @@
 #               DRGIS_APP_CLIENT_SECRET（GitHub App の Client secret）
 #   Variables : SAKURA_HOST、SAKURA_USER（組織に設定済みのもの）
 #               DRGIS_APP_CLIENT_ID（GitHub App の Client ID）
-#               AUTH_DEPLOY_DIR（任意。既定 www/lab/drgis-auth → https://masumura-lab.jp/drgis-auth/）
+#               AUTH_DEPLOY_DIR（任意。既定 www/lab/dr_gis/drgis-auth → https://masumura-lab.jp/dr_gis/drgis-auth/）
 #               AUTH_ORIGINS（任意。エディタを置く場所。既定 https://masumura-lab.github.io、複数は空白区切り）
 # どれかが未設定なら転送せずに終わる。
 name: auth
@@ -31,7 +31,7 @@ jobs:
       HOST: ${{ vars.SAKURA_HOST }}
       USER_NAME: ${{ vars.SAKURA_USER }}
       CLIENT_ID: ${{ vars.DRGIS_APP_CLIENT_ID }}
-      DEST: ${{ vars.AUTH_DEPLOY_DIR || 'www/lab/drgis-auth' }}
+      DEST: ${{ vars.AUTH_DEPLOY_DIR || 'www/lab/dr_gis/drgis-auth' }}
       ORIGINS: ${{ vars.AUTH_ORIGINS || 'https://masumura-lab.github.io' }}
     steps:
       - name: 設定の確認
