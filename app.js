@@ -101,7 +101,7 @@ async function load(repoArg, tableId) {
 
     status(`<strong>${esc(state.meta.title?.ja || repo)}</strong><br>
       <a href="https://github.com/${owner}/${repo}/blob/${state.branch}/${state.table.path}" target="_blank" rel="noopener">${esc(state.table.path)}</a>
-      ・${state.rows.length}件${state.canPush ? '' : '<br><span class="warn">このトークンでは書き込みできません（閲覧のみ）。右上の「GitHubトークン」から設定してください。</span>'}`);
+      ・${state.rows.length}件${state.canPush ? '' : '<br><span class="warn">いまは閲覧のみです。変更を送るには、右上の「ログイン」から設定してください。</span>'}`);
     $('tools').hidden = false;
     $('pr-title').value = '';
     refresh(true);
@@ -134,45 +134,61 @@ const map = new maplibregl.Map({
   },
   center: [137.5, 36.5], zoom: 5, hash: false,
 });
+window.drgisMap = map;   // デバッグ用
 map.addControl(new maplibregl.NavigationControl(), 'top-left');
 map.addControl(new maplibregl.ScaleControl(), 'bottom-left');
 
-class BasemapControl {
+const PEGMAN = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="12" cy="4.5" r="2.5" fill="currentColor"/><path d="M8.5 9.5c0-1.1.9-2 2-2h3c1.1 0 2 .9 2 2V15h-1.8v7h-3.4v-7H8.5z" fill="currentColor"/></svg>';
+
+// 右上の設定（背景地図・ラベル）
+class MapPanel {
   onAdd() {
     const div = document.createElement('div');
-    div.className = 'maplibregl-ctrl maplibregl-ctrl-group';
-    const sel = document.createElement('select');
-    sel.className = 'basemap';
-    sel.setAttribute('aria-label', '背景地図');
-    sel.innerHTML = BASEMAPS.map(b => `<option value="${b.id}">${b.label}</option>`).join('');
+    div.className = 'maplibregl-ctrl map-panel';
+    div.innerHTML = `
+      <label><span>背景地図</span><select id="basemap-select" class="select">${BASEMAPS.map(b => `<option value="${b.id}">${b.label}</option>`).join('')}</select></label>
+      <label><span>ラベル</span><select id="label-select" class="select"></select></label>`;
+    const sel = div.querySelector('#basemap-select');
     sel.value = startBase;
     sel.onchange = () => {
       for (const b of BASEMAPS) map.setLayoutProperty(b.id, 'visibility', b.id === sel.value ? 'visible' : 'none');
       localStorage.setItem('drgis-basemap', sel.value);
     };
-    div.append(sel);
-    return div;
-  }
-  onRemove() {}
-}
-map.addControl(new BasemapControl(), 'top-right');
-
-// 地図上のラベルに使う列（データセットごとにブラウザに記憶）
-class LabelControl {
-  onAdd() {
-    const div = document.createElement('div');
-    div.className = 'maplibregl-ctrl maplibregl-ctrl-group';
-    div.innerHTML = '<select class="basemap" id="label-select" aria-label="ラベル"></select>';
-    div.firstChild.onchange = e => {
+    div.querySelector('#label-select').onchange = e => {
       state.mapLabel = e.target.value;
-      localStorage.setItem(`drgis-label:${state.repo}:${state.table.id}`, state.mapLabel);
+      if (state.table) localStorage.setItem(`drgis-label:${state.repo}:${state.table.id}`, state.mapLabel);
       drawPoints();
     };
     return div;
   }
   onRemove() {}
 }
-map.addControl(new LabelControl(), 'top-right');
+map.addControl(new MapPanel(), 'top-right');
+
+// 地図上の好きな場所のストリートビューを開く
+class StreetViewControl {
+  onAdd() {
+    const div = document.createElement('div');
+    div.className = 'maplibregl-ctrl sv-ctrl';
+    div.innerHTML = `<button type="button" id="sv-mode-btn" class="btn sv-btn" title="押してから地図をクリックすると、その場所のストリートビューを開きます">${PEGMAN}<span>好きな場所のストリートビュー</span></button>`;
+    div.firstChild.onclick = () => setSvMode(!state.svMode);
+    return div;
+  }
+  onRemove() {}
+}
+map.addControl(new StreetViewControl(), 'top-right');
+
+function svUrl(lat, lon) {
+  return `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${Number(lat).toFixed(6)},${Number(lon).toFixed(6)}`;
+}
+
+function setSvMode(on) {
+  state.svMode = on;
+  if (on && state.addMode) setAddMode(false);
+  $('sv-mode-btn').classList.toggle('active', on);
+  $('sv-mode-btn').querySelector('span').textContent = on ? '地図をクリック（Escで中止）' : '好きな場所のストリートビュー';
+  map.getCanvas().style.cursor = on ? 'crosshair' : '';
+}
 
 function setupLabelSelect() {
   const t = state.table;
@@ -180,7 +196,10 @@ function setupLabelSelect() {
   const cands = ['name', 'title', 'label', 'district', 'address'].filter(f => state.fields.includes(f));
   const best = cands.sort((a, b) => fill(b) - fill(a))[0];
   const saved = localStorage.getItem(`drgis-label:${state.repo}:${t.id}`);
-  const opts = [['', 'ラベルなし'], ['@key', 'ラベル：ID'], ...state.fields.filter(f => !t.key.includes(f)).map(f => [f, `ラベル：${f}`])];
+  const colMeta = new Map((t.columns || []).map(c => [c.name, c]));
+  const short = d => (d || '').split(/[（(。]/)[0];
+  const opts = [['', 'なし'], ['@key', 'ID'], ...state.fields.filter(f => !t.key.includes(f))
+    .map(f => [f, short(colMeta.get(f)?.description) ? `${short(colMeta.get(f).description)}（${f}）` : f])];
   const sel = $('label-select');
   sel.innerHTML = opts.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('');
   state.mapLabel = saved !== null && opts.some(([v]) => v === saved) ? saved : (best || '@key');
@@ -188,10 +207,17 @@ function setupLabelSelect() {
 }
 
 function mapLabel(r) {
-  const k = core.rowKey(r, state.table.key);
   if (!state.mapLabel) return '';
-  if (state.mapLabel === '@key') return k;
-  return r[state.mapLabel] || '';
+  return labelText(state.mapLabel === '@key' ? core.rowKey(r, state.table.key) : r[state.mapLabel] || '');
+}
+
+/** 地図のラベル用に文字を整える。全角英数・記号（（）２など）は字形ファイルがなく、
+    1つでも含むと同じタイルのラベルがまとめて消えるため、半角に直し、それでも描けない文字は除く */
+function labelText(s) {
+  return [...String(s).normalize('NFKC')].filter(ch => {
+    const c = ch.codePointAt(0);
+    return c <= 0xff || (c >= 0x3000 && c <= 0x30ff) || (c >= 0x3400 && c <= 0x9fff) || (c >= 0xf900 && c <= 0xfaff) || c >= 0x20000;
+  }).join('').trim();
 }
 
 const mapReady = new Promise(r => map.on('load', r));
@@ -207,17 +233,24 @@ mapReady.then(() => {
   });
   map.addLayer({
     id: 'labels', type: 'symbol', source: 'points', minzoom: 11,
-    layout: { 'text-field': ['get', '_label'], 'text-font': ['Open Sans Semibold'], 'text-size': 12, 'text-offset': [0, 1.1], 'text-anchor': 'top' },
-    paint: { 'text-halo-color': '#fff', 'text-halo-width': 1.5 },
+    layout: {
+      'text-field': ['get', '_label'], 'text-font': ['Open Sans Semibold'], 'text-size': 12, 'text-max-width': 12,
+      // 重なるときは上下左右に逃がす
+      'text-variable-anchor': ['top', 'bottom', 'right', 'left'], 'text-radial-offset': 0.9, 'text-justify': 'auto',
+    },
+    paint: { 'text-color': '#1a1a1a', 'text-halo-color': '#fff', 'text-halo-width': 1.6 },
   });
   map.on('click', 'points', e => {
-    if (state.addMode) return;
+    if (state.addMode || state.svMode) return;
     const i = e.features[0].properties._i;
     select(state.rows[i]);
   });
   map.on('mouseenter', 'points', () => { map.getCanvas().style.cursor = 'pointer'; });
-  map.on('mouseleave', 'points', () => { map.getCanvas().style.cursor = state.addMode ? 'crosshair' : ''; });
-  map.on('click', e => { if (state.addMode) addPoint(e.lngLat); });
+  map.on('mouseleave', 'points', () => { map.getCanvas().style.cursor = (state.addMode || state.svMode) ? 'crosshair' : ''; });
+  map.on('click', e => {
+    if (state.svMode) { window.open(svUrl(e.lngLat.lat, e.lngLat.lng), '_blank', 'noopener'); setSvMode(false); return; }
+    if (state.addMode) addPoint(e.lngLat);
+  });
 });
 
 let marker = null;
@@ -278,7 +311,8 @@ function select(row, fly) {
   if (!row) { $('editor').hidden = true; renderList(); renderTable(); return; }
 
   $('editor').hidden = false;
-  $('editor-title').textContent = core.rowKey(row, t.key) + (state.labelCol && row[state.labelCol] ? ' ' + row[state.labelCol] : '');
+  const sub = (state.labelCol && row[state.labelCol]) || row.district || row.address || '';
+  $('editor-title').textContent = core.rowKey(row, t.key) + (sub ? ' ' + sub : '');
   buildForm(row);
 
   const lat = Number(row[t.lat_column]), lon = Number(row[t.lon_column]);
@@ -304,7 +338,7 @@ function updateLinks(row) {
   const ok = row[t.lat_column] !== '' && isFinite(lat) && isFinite(lon);
   $('sv-link').hidden = $('gsi-link').hidden = !ok;
   if (!ok) return;
-  $('sv-link').href = `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${lat.toFixed(6)},${lon.toFixed(6)}`;
+  $('sv-link').href = svUrl(lat, lon);
   $('gsi-link').href = `https://maps.gsi.go.jp/#17/${lat.toFixed(6)}/${lon.toFixed(6)}/`;
 }
 
@@ -398,6 +432,7 @@ function suggestions(f) {
 
 function setAddMode(on) {
   state.addMode = on;
+  if (on && state.svMode) setSvMode(false);
   $('add-btn').classList.toggle('active', on);
   $('add-btn').textContent = on ? '地図をクリックして位置を指定（Escで中止）' : '＋ 点を追加';
   map.getCanvas().style.cursor = on ? 'crosshair' : '';
@@ -486,7 +521,7 @@ function refresh(fit = false) {
   $('change-list').replaceChildren(...nodes);
   const errors = core.validate(t, state.rows);
   $('errors').innerHTML = errors.length
-    ? `<p class="error">修正が必要な箇所があります（${errors.length}件）</p><ul class="error">${errors.slice(0, 20).map(e => `<li>${esc(e)}</li>`).join('')}</ul>` : '';
+    ? `<p class="error">送信する前に直してほしい箇所があります（${errors.length}件）</p><ul class="error">${errors.slice(0, 20).map(e => `<li>${esc(e)}</li>`).join('')}</ul>` : '';
   $('pr-btn').disabled = errors.length > 0 || diff.count === 0;
   if (!$('pr-title').dataset.touched) $('pr-title').value = defaultTitle(diff);
   return diff;
@@ -508,14 +543,14 @@ async function createPr() {
   btn.disabled = true;
   const step = msg => { btn.textContent = msg; };
   try {
-    step('準備しています…');
+    step('送信の準備をしています…');
     const user = await gh('/user');
     const base = await gh(`${repoPath()}/git/ref/heads/${encodeURIComponent(state.branch)}`);
     const stamp = new Date().toISOString().replace(/[-:]/g, '').slice(0, 13).replace('T', '-');
     const branch = `edit/${stamp}-${user.login}`.toLowerCase();
-    step('ブランチを作成しています…');
+    step('送信しています（1/3）…');
     await gh(`${repoPath()}/git/refs`, { method: 'POST', body: JSON.stringify({ ref: `refs/heads/${branch}`, sha: base.object.sha }) });
-    step('コミットしています…');
+    step('送信しています（2/3）…');
     const content = core.serializeCsv(Papa, state.fields, state.rows, state.format);
     const title = $('pr-title').value.trim() || defaultTitle(diff);
     try {
@@ -526,11 +561,11 @@ async function createPr() {
     } catch (e) {
       if (e.status === 409 || e.status === 422) {
         await gh(`${repoPath()}/git/refs/heads/${enc(branch)}`, { method: 'DELETE' }).catch(() => {});
-        throw new Error('読み込んだ後に、GitHub上のファイルが更新されています。いまの変更を控えてから読み込み直してください。');
+        throw new Error('編集を始めた後に、ほかの人がデータを更新しました。いまの変更を控えてから、データセットを選び直してください。');
       }
       throw e;
     }
-    step('プルリクエストを作成しています…');
+    step('送信しています（3/3）…');
     const note = $('pr-note').value.trim();
     const body = [
       note,
@@ -543,8 +578,8 @@ async function createPr() {
     const pr = await gh(`${repoPath()}/pulls`, {
       method: 'POST', body: JSON.stringify({ title, head: branch, base: state.branch, body }),
     });
-    status(`プルリクエストを作成しました：<a href="${pr.html_url}" target="_blank" rel="noopener">#${pr.number} ${esc(pr.title)}</a><br>
-      確認してマージすると、データに反映されます。続けて編集する場合は読み込み直してください。`, 'ok');
+    status(`変更提案を送信しました（<a href="${pr.html_url}" target="_blank" rel="noopener">提案 #${pr.number}</a>）。<br>
+      管理者が確認して取り込むと、データに反映されます。続けて編集する場合は、データセットを選び直してください。`, 'ok');
     state.origRows = state.rows.map(r => ({ ...r }));   // 二重送信を防ぐ
     $('pr-title').dataset.touched = '';
     $('pr-note').value = '';
@@ -552,9 +587,9 @@ async function createPr() {
     refresh();
   } catch (e) {
     console.error(e);
-    status(`プルリクエストを作成できませんでした：${esc(e.message)}`, 'error');
+    status(`変更提案を送信できませんでした：${esc(e.message)}`, 'error');
   } finally {
-    btn.textContent = 'プルリクエストを作成';
+    btn.textContent = '変更提案を送信';
     btn.disabled = false;
     refresh();
   }
@@ -566,8 +601,8 @@ async function openToken() {
   const dlg = $('token-dialog');
   $('token-input').value = token();
   $('token-user').textContent = '';
-  if (token()) gh('/user').then(u => { $('token-user').textContent = `${u.login} としてログイン中`; })
-    .catch(() => { $('token-user').textContent = 'このトークンは使えません（期限切れなど）'; });
+  if (token()) gh('/user').then(u => { $('token-user').textContent = `${u.login} としてログインしています`; })
+    .catch(() => { $('token-user').textContent = 'このアクセスキーは使えません（期限切れなど）'; });
   dlg.showModal();
 }
 
@@ -584,7 +619,11 @@ $('token-dialog').addEventListener('close', () => {
   if (state.repo) load(`${state.owner}/${state.repo}`, state.table?.id);
 });
 
-function updateLoginBtn() { $('login-btn').textContent = token() ? 'GitHubトークン（設定済み）' : 'GitHubトークン'; }
+function updateLoginBtn() {
+  const btn = $('login-btn');
+  btn.textContent = token() ? 'ログイン中' : 'ログイン';
+  if (token()) gh('/user').then(u => { btn.textContent = `${u.login}（ログイン中）`; }).catch(() => { btn.textContent = 'ログイン（期限切れ）'; });
+}
 
 // ---------- データセットの一覧 ----------
 
@@ -833,7 +872,11 @@ $('close-btn').onclick = () => select(null);
 $('search').addEventListener('input', () => { renderList(); renderTable(); });
 $('pr-btn').onclick = createPr;
 $('pr-title').addEventListener('input', () => { $('pr-title').dataset.touched = '1'; });
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && state.addMode) setAddMode(false); });
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  if (state.addMode) setAddMode(false);
+  if (state.svMode) setSvMode(false);
+});
 window.addEventListener('beforeunload', e => { if (hasChanges()) e.preventDefault(); });
 
 updateLoginBtn();
@@ -843,5 +886,5 @@ loadRepoList();
 if (params.get('repo')) {
   load(params.get('repo'), params.get('table'));
 } else {
-  status('上のプルダウンから、編集するデータセットを選んでください。');
+  status('上のメニューから、編集するデータセットを選んでください。');
 }
