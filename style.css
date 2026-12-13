@@ -19,6 +19,7 @@ a:hover { color: var(--link-hover); text-decoration-thickness: 3px; }
 a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
   outline: 4px solid #000; outline-offset: 2px; background-color: var(--focus); color: #000;
 }
+[hidden] { display: none !important; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 .spacer { flex: 1; }
 .muted { color: var(--gray-700); }
