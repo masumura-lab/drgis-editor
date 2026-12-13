@@ -34,10 +34,10 @@ async function gh(path, opts = {}) {
 const repoPath = () => `/repos/${state.owner}/${state.repo}`;
 const enc = p => p.split('/').map(encodeURIComponent).join('/');
 
-async function getFile(path, ref) {
+async function getFile(path, ref, repoName = state.repo, owner = state.owner) {
   // 同じURLに Accept だけ変えて2回取ると、ブラウザのキャッシュが JSON を返すことがあるため、
   // JSON の content（base64）を使い、1MBを超えて空のときだけ raw を取り直す
-  const q = `${repoPath()}/contents/${enc(path)}?ref=${encodeURIComponent(ref)}`;
+  const q = `/repos/${owner}/${repoName}/contents/${enc(path)}?ref=${encodeURIComponent(ref)}`;
   const info = await gh(q);
   let text;
   if (info.encoding === 'base64' && info.content) {
@@ -66,7 +66,8 @@ function status(html, kind = '') {
 
 async function load(repoArg, tableId) {
   const [owner, repo] = repoArg.includes('/') ? repoArg.split('/') : [DEFAULT_OWNER, repoArg];
-  Object.assign(state, { owner, repo, selected: null, addMode: false });
+  Object.assign(state, { owner, repo, selected: null, addMode: false, sort: null });
+  ensureRepoOption(owner === DEFAULT_OWNER ? repo : `${owner}/${repo}`);
   status(`${owner}/${repo} を読み込んでいます…`);
   try {
     const info = await gh(repoPath());
@@ -111,47 +112,49 @@ async function load(repoArg, tableId) {
 
 // ---------- 地図 ----------
 
+const GSI_ATTR = '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地理院タイル</a>';
+const BASEMAPS = [
+  { id: 'gsi-std', label: '地理院地図（標準）', tiles: 'https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png', maxzoom: 18, attribution: GSI_ATTR },
+  { id: 'gsi-pale', label: '地理院地図（淡色）', tiles: 'https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png', maxzoom: 18, attribution: GSI_ATTR },
+  { id: 'gsi-photo', label: '航空写真（地理院・全国最新写真）', tiles: 'https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg', maxzoom: 18, attribution: GSI_ATTR },
+  { id: 'osm', label: 'OpenStreetMap', tiles: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', maxzoom: 19,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>' },
+];
+const savedBase = localStorage.getItem('drgis-basemap');
+const startBase = BASEMAPS.some(b => b.id === savedBase) ? savedBase : 'gsi-pale';
+
 const map = new maplibregl.Map({
   container: 'map',
   style: {
     version: 8,
     glyphs: 'https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf',
-    sources: {
-      gsi: {
-        type: 'raster', tileSize: 256, maxzoom: 18,
-        tiles: ['https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png'],
-        attribution: '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank">地理院タイル</a>',
-      },
-      photo: {
-        type: 'raster', tileSize: 256, maxzoom: 18,
-        tiles: ['https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg'],
-      },
-    },
-    layers: [
-      { id: 'gsi', type: 'raster', source: 'gsi' },
-      { id: 'photo', type: 'raster', source: 'photo', layout: { visibility: 'none' } },
-    ],
+    sources: Object.fromEntries(BASEMAPS.map(b => [b.id, { type: 'raster', tileSize: 256, maxzoom: b.maxzoom, tiles: [b.tiles], attribution: b.attribution }])),
+    layers: BASEMAPS.map(b => ({ id: b.id, type: 'raster', source: b.id, layout: { visibility: b.id === startBase ? 'visible' : 'none' } })),
   },
   center: [137.5, 36.5], zoom: 5, hash: false,
 });
 map.addControl(new maplibregl.NavigationControl(), 'top-left');
 map.addControl(new maplibregl.ScaleControl(), 'bottom-left');
 
-class BaseToggle {
+class BasemapControl {
   onAdd() {
     const div = document.createElement('div');
-    div.className = 'maplibregl-ctrl maplibregl-ctrl-group base-toggle';
-    div.innerHTML = '<button type="button">写真</button>';
-    div.firstChild.onclick = () => {
-      const on = map.getLayoutProperty('photo', 'visibility') === 'visible';
-      map.setLayoutProperty('photo', 'visibility', on ? 'none' : 'visible');
-      div.firstChild.textContent = on ? '写真' : '地図';
+    div.className = 'maplibregl-ctrl maplibregl-ctrl-group';
+    const sel = document.createElement('select');
+    sel.className = 'basemap';
+    sel.setAttribute('aria-label', '背景地図');
+    sel.innerHTML = BASEMAPS.map(b => `<option value="${b.id}">${b.label}</option>`).join('');
+    sel.value = startBase;
+    sel.onchange = () => {
+      for (const b of BASEMAPS) map.setLayoutProperty(b.id, 'visibility', b.id === sel.value ? 'visible' : 'none');
+      localStorage.setItem('drgis-basemap', sel.value);
     };
+    div.append(sel);
     return div;
   }
   onRemove() {}
 }
-map.addControl(new BaseToggle(), 'top-right');
+map.addControl(new BasemapControl(), 'top-right');
 
 const mapReady = new Promise(r => map.on('load', r));
 mapReady.then(() => {
@@ -160,7 +163,7 @@ mapReady.then(() => {
     id: 'points', type: 'circle', source: 'points',
     paint: {
       'circle-radius': ['interpolate', ['linear'], ['zoom'], 6, 4, 14, 8],
-      'circle-color': ['match', ['get', '_state'], 'added', '#1a9850', 'changed', '#f46d43', '#3366cc'],
+      'circle-color': ['match', ['get', '_state'], 'added', '#197a4b', 'changed', '#c74700', '#0031d8'],
       'circle-stroke-color': '#fff', 'circle-stroke-width': 1.5,
     },
   });
@@ -234,7 +237,7 @@ function select(row, fly) {
   state.selected = row;
   const t = state.table;
   if (marker) { marker.remove(); marker = null; }
-  if (!row) { $('editor').hidden = true; renderList(); return; }
+  if (!row) { $('editor').hidden = true; renderList(); renderTable(); return; }
 
   $('editor').hidden = false;
   $('editor-title').textContent = core.rowKey(row, t.key) + (state.labelCol && row[state.labelCol] ? ' ' + row[state.labelCol] : '');
@@ -242,16 +245,29 @@ function select(row, fly) {
 
   const lat = Number(row[t.lat_column]), lon = Number(row[t.lon_column]);
   if (isFinite(lat) && isFinite(lon) && row[t.lat_column] !== '') {
-    marker = new maplibregl.Marker({ draggable: true, color: '#d73027' }).setLngLat([lon, lat]).addTo(map);
+    marker = new maplibregl.Marker({ draggable: true, color: '#ec0000' }).setLngLat([lon, lat]).addTo(map);
     let prev = null;
     marker.on('dragstart', () => { prev = coordsOf(row); });
     marker.on('dragend', () => {
       const p = marker.getLngLat();
       setCoords(row, p.lat, p.lng, prev);
     });
-    if (fly) map.flyTo({ center: [lon, lat], zoom: Math.max(map.getZoom(), 15) });
+    if (fly) map.flyTo({ center: [lon, lat], zoom: Math.max(map.getZoom(), 16) });
   }
+  updateLinks(row);
   renderList();
+  renderTable(true);
+}
+
+/** ストリートビュー（Google Maps URLs、APIキー不要）と地理院地図へのリンク */
+function updateLinks(row) {
+  const t = state.table;
+  const lat = Number(row[t.lat_column]), lon = Number(row[t.lon_column]);
+  const ok = row[t.lat_column] !== '' && isFinite(lat) && isFinite(lon);
+  $('sv-link').hidden = $('gsi-link').hidden = !ok;
+  if (!ok) return;
+  $('sv-link').href = `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${lat.toFixed(6)},${lon.toFixed(6)}`;
+  $('gsi-link').href = `https://maps.gsi.go.jp/#17/${lat.toFixed(6)}/${lon.toFixed(6)}/`;
 }
 
 function setCoords(row, lat, lon, prev) {
@@ -271,6 +287,7 @@ function setCoords(row, lat, lon, prev) {
     }
   }
   buildForm(row);
+  updateLinks(row);
   refresh();
 }
 
@@ -403,6 +420,7 @@ function scheduleRefresh() {
 function refresh(fit = false) {
   drawPoints(fit);
   renderList();
+  renderTable();
   const t = state.table;
   const diff = core.diffRows(state.origRows, state.rows, t.key, state.fields);
   $('changes').hidden = diff.count === 0;
@@ -530,6 +548,219 @@ $('token-dialog').addEventListener('close', () => {
 
 function updateLoginBtn() { $('login-btn').textContent = token() ? 'GitHubトークン（設定済み）' : 'GitHubトークン'; }
 
+// ---------- データセットの一覧 ----------
+
+function ensureRepoOption(value) {
+  const sel = $('repo-select');
+  if (![...sel.options].some(o => o.value === value)) {
+    const o = new Option(value, value);
+    sel.add(o, sel.options[0]?.value === '' ? 1 : 0);
+  }
+  sel.value = value;
+  currentRepoValue = value;
+}
+
+/** GitHubトピック drgis が付いたリポジトリを並べる。地図で編集できる表のないものは選べないようにする */
+async function loadRepoList() {
+  const sel = $('repo-select');
+  let repos;
+  try {
+    repos = await gh(`/orgs/${DEFAULT_OWNER}/repos?per_page=100&sort=full_name`);
+  } catch (e) {
+    console.error(e);
+    sel.options[0].textContent = 'データセットの一覧を取得できませんでした';
+    return;
+  }
+  repos = repos.filter(r => (r.topics || []).includes('drgis') && !r.archived && !/^drgis-(template|workflows|editor)$/.test(r.name));
+  const infos = await Promise.all(repos.map(async r => {
+    try {
+      const text = r.private
+        ? (await getFile('metadata.yml', r.default_branch, r.name, DEFAULT_OWNER)).text
+        : await fetch(`https://raw.githubusercontent.com/${DEFAULT_OWNER}/${r.name}/${r.default_branch}/metadata.yml`, { cache: 'no-store' })
+            .then(x => x.ok ? x.text() : Promise.reject(new Error(x.status)));
+      const m = jsyaml.load(text);
+      return { name: r.name, title: m.title?.ja || r.name, editable: core.editableTables(m).length > 0 };
+    } catch {
+      return { name: r.name, title: r.name, editable: false };
+    }
+  }));
+  infos.sort((a, b) => b.name.localeCompare(a.name));   // 新しい災害から
+  const groupOf = (label, items, disabled) => {
+    if (!items.length) return null;
+    const g = document.createElement('optgroup');
+    g.label = label;
+    for (const i of items) {
+      const o = new Option(i.title, i.name);
+      o.title = i.name;
+      o.disabled = disabled;
+      g.append(o);
+    }
+    return g;
+  };
+  const keep = currentRepoValue;
+  sel.replaceChildren(new Option('データセットを選んでください', ''));
+  sel.options[0].disabled = true;
+  const g1 = groupOf('地図で編集できるデータ', infos.filter(i => i.editable), false);
+  const g2 = groupOf('編集対象なし（緯度経度の列を持つ表がありません）', infos.filter(i => !i.editable), true);
+  for (const g of [g1, g2]) if (g) sel.append(g);
+  if (keep) ensureRepoOption(keep); else sel.value = '';
+}
+
+// ---------- 表 ----------
+
+let editingCell = null;
+
+function toggleTable(open) {
+  const panel = $('table-panel');
+  panel.hidden = open === undefined ? !panel.hidden : !open;
+  localStorage.setItem('drgis-table-open', panel.hidden ? '0' : '1');
+  $('table-btn').classList.toggle('active', !panel.hidden);
+  map.resize();
+  renderTable(true);
+}
+
+function visibleRows() {
+  const t = state.table;
+  const q = $('search').value.trim().toLowerCase();
+  const origByKey = new Map(state.origRows.map(r => [core.rowKey(r, t.key), r]));
+  let rows = state.rows.map((r, i) => ({ r, i, o: origByKey.get(core.rowKey(r, t.key)) }));
+  if (q) rows = rows.filter(({ r }) => state.fields.some(f => String(r[f]).toLowerCase().includes(q)));
+  if ($('only-changed').checked) rows = rows.filter(({ r, o }) => !o || state.fields.some(f => (o[f] ?? '') !== (r[f] ?? '')));
+  if (state.sort) {
+    const { col, dir } = state.sort;
+    const type = (t.columns || []).find(c => c.name === col)?.type;
+    const numeric = ['integer', 'number'].includes(type);
+    rows.sort((a, b) => {
+      const x = a.r[col] ?? '', y = b.r[col] ?? '';
+      if (x === '' && y !== '') return 1;
+      if (y === '' && x !== '') return -1;
+      const c = numeric ? Number(x) - Number(y) : String(x).localeCompare(String(y), 'ja', { numeric: true });
+      return c * dir;
+    });
+  }
+  return rows;
+}
+
+function renderTable(scrollToSel) {
+  if ($('table-panel').hidden || !state.table || editingCell) return;
+  const t = state.table;
+  const colMeta = new Map((t.columns || []).map(c => [c.name, c]));
+  $('table-name').textContent = t.title || t.id;
+  const thead = $('grid').tHead;
+  thead.innerHTML = '<tr>' + state.fields.map(f => {
+    const c = colMeta.get(f);
+    const mark = state.sort?.col === f ? `<span class="sort">${state.sort.dir > 0 ? '▲' : '▼'}</span>` : '';
+    return `<th data-f="${esc(f)}" title="${esc(c?.description || '')}">${esc(f)}${mark}</th>`;
+  }).join('') + '</tr>';
+  const rows = visibleRows();
+  $('table-count').textContent = `${rows.length} / ${state.rows.length}行`;
+  const html = rows.map(({ r, i, o }) => {
+    const cls = [!o ? 'added' : '', r === state.selected ? 'sel' : ''];
+    let changedRow = false;
+    const tds = state.fields.map(f => {
+      const c = colMeta.get(f) || {};
+      const v = r[f] ?? '';
+      const chg = o && (o[f] ?? '') !== v;
+      if (chg) changedRow = true;
+      const tdCls = [chg ? 'chg-cell' : '', core.checkValue(c, v) ? 'bad' : '',
+        ['integer', 'number'].includes(c.type) ? 'num' : '', (o && t.key.includes(f)) ? 'ro' : ''].filter(Boolean).join(' ');
+      return `<td data-f="${esc(f)}"${tdCls ? ` class="${tdCls}"` : ''}${chg ? ` title="変更前：${esc(o[f] || '（空欄）')}"` : ''}>${esc(v)}</td>`;
+    }).join('');
+    if (changedRow) cls.push('changedrow');
+    return `<tr data-i="${i}" class="${cls.filter(Boolean).join(' ')}">${tds}</tr>`;
+  }).join('');
+  $('grid').tBodies[0].innerHTML = html;
+  // 選択した行が見えるように縦だけスクロールする（横位置は変えない）
+  const tr = scrollToSel && $('grid').querySelector('tbody tr.sel');
+  if (tr) {
+    const wrap = $('table-wrap');
+    const head = $('grid').tHead.offsetHeight;
+    const top = tr.offsetTop - head;
+    if (top < wrap.scrollTop || tr.offsetTop + tr.offsetHeight > wrap.scrollTop + wrap.clientHeight) {
+      wrap.scrollTop = Math.max(0, top - wrap.clientHeight / 3);
+    }
+  }
+}
+
+function startEdit(td) {
+  const t = state.table;
+  const tr = td.parentElement;
+  const row = state.rows[Number(tr.dataset.i)];
+  const f = td.dataset.f;
+  if (!row || td.classList.contains('ro')) return;
+  const before = row[f] ?? '';
+  const prev = coordsOf(row);
+  editingCell = td;
+  td.classList.add('editing');
+  const input = document.createElement('input');
+  input.value = before;
+  td.replaceChildren(input);
+  input.focus();
+  input.select();
+  let done = false;
+  const finish = commit => {
+    if (done) return;
+    done = true;
+    editingCell = null;
+    const v = input.value.trim();
+    if (!commit || v === before) { renderTable(); return; }
+    row[f] = v;
+    if (f === t.lat_column || f === t.lon_column) {
+      const lat = Number(row[t.lat_column]), lon = Number(row[t.lon_column]);
+      if (row[t.lat_column] !== '' && row[t.lon_column] !== '' && isFinite(lat) && isFinite(lon)) {
+        setCoords(row, lat, lon, prev);
+        if (state.selected === row) select(row);
+        return;
+      }
+    }
+    if (state.selected === row) buildForm(row);
+    refresh();
+  };
+  input.addEventListener('keydown', e => {
+    if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false); }
+  });
+  input.addEventListener('blur', () => finish(true));
+}
+
+$('grid').tHead.addEventListener('click', e => {
+  const th = e.target.closest('th');
+  if (!th) return;
+  const f = th.dataset.f;
+  state.sort = state.sort?.col === f ? (state.sort.dir > 0 ? { col: f, dir: -1 } : null) : { col: f, dir: 1 };
+  renderTable();
+});
+$('grid').tBodies[0].addEventListener('click', e => {
+  if (e.target.closest('td.editing')) return;
+  const tr = e.target.closest('tr');
+  if (!tr) return;
+  const row = state.rows[Number(tr.dataset.i)];
+  if (row && row !== state.selected) select(row, true);
+  else if (row) { const lat = Number(row[state.table.lat_column]), lon = Number(row[state.table.lon_column]); if (isFinite(lat) && isFinite(lon)) map.flyTo({ center: [lon, lat], zoom: Math.max(map.getZoom(), 16) }); }
+});
+$('grid').tBodies[0].addEventListener('dblclick', e => {
+  const td = e.target.closest('td');
+  if (td && !td.classList.contains('editing')) startEdit(td);
+});
+$('table-btn').onclick = () => toggleTable();
+$('table-close').onclick = () => toggleTable(false);
+$('only-changed').addEventListener('change', () => renderTable());
+
+// 表の高さをドラッグで変える
+$('resizer').addEventListener('pointerdown', e => {
+  e.preventDefault();
+  const panel = $('table-panel');
+  const work = $('work').getBoundingClientRect();
+  const move = ev => {
+    const h = Math.min(work.height - 120, Math.max(90, work.bottom - ev.clientY));
+    panel.style.height = h + 'px';
+    map.resize();
+  };
+  const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); };
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', up);
+});
+
 // ---------- その他 ----------
 
 function esc(s) {
@@ -540,30 +771,39 @@ function hasChanges() {
   return state.table && core.diffRows(state.origRows, state.rows, state.table.key, state.fields).count > 0;
 }
 
-$('repo-form').addEventListener('submit', e => {
-  e.preventDefault();
-  const r = $('repo-input').value.trim();
-  if (!r) return;
-  if (hasChanges() && !confirm('保存していない変更は失われます。読み込み直しますか？')) return;
-  load(r, $('table-select').hidden ? null : $('table-select').value);
+$('repo-form').addEventListener('submit', e => e.preventDefault());
+let currentRepoValue = '';
+$('repo-select').addEventListener('change', () => {
+  const v = $('repo-select').value;
+  if (!v) return;
+  if (hasChanges() && !confirm('保存していない変更は失われます。別のデータを読み込みますか？')) {
+    $('repo-select').value = currentRepoValue; return;
+  }
+  load(v);
 });
-$('table-select').addEventListener('change', () => $('repo-form').requestSubmit());
+$('table-select').addEventListener('change', () => {
+  if (hasChanges() && !confirm('保存していない変更は失われます。別の表を読み込みますか？')) {
+    $('table-select').value = state.table.id; return;
+  }
+  load(currentRepoValue, $('table-select').value);
+});
 $('login-btn').onclick = openToken;
 $('add-btn').onclick = () => setAddMode(!state.addMode);
 $('delete-btn').onclick = deleteSelected;
 $('revert-btn').onclick = () => state.selected && revertRow(core.rowKey(state.selected, state.table.key));
 $('close-btn').onclick = () => select(null);
-$('search').addEventListener('input', renderList);
+$('search').addEventListener('input', () => { renderList(); renderTable(); });
 $('pr-btn').onclick = createPr;
 $('pr-title').addEventListener('input', () => { $('pr-title').dataset.touched = '1'; });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && state.addMode) setAddMode(false); });
 window.addEventListener('beforeunload', e => { if (hasChanges()) e.preventDefault(); });
 
 updateLoginBtn();
+if (localStorage.getItem('drgis-table-open') === '1') { $('table-panel').hidden = false; $('table-btn').classList.add('active'); }
 const params = new URLSearchParams(location.search);
+loadRepoList();
 if (params.get('repo')) {
-  $('repo-input').value = params.get('repo');
   load(params.get('repo'), params.get('table'));
 } else {
-  status('編集するリポジトリ名を上の欄に入れて「読み込む」を押してください。');
+  status('上のプルダウンから、編集するデータセットを選んでください。');
 }

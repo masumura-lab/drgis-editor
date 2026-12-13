@@ -4,29 +4,49 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>災害復興GISデータ エディタ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header>
-  <h1>災害復興GISデータ エディタ</h1>
+<header class="app-header">
+  <a class="brand" href="./">災害復興GISデータ <span>エディタ</span></a>
   <form id="repo-form">
-    <input id="repo-input" placeholder="リポジトリ名（例 drgis-2026-kumamoto-eq-temporaryhousing）" size="44">
-    <select id="table-select" hidden></select>
-    <button type="submit">読み込む</button>
+    <label class="sr-only" for="repo-select">データセット</label>
+    <select id="repo-select"><option value="">データセットを読み込んでいます…</option></select>
+    <select id="table-select" hidden aria-label="表"></select>
   </form>
   <div class="spacer"></div>
-  <button id="login-btn" type="button">GitHubトークン</button>
+  <a class="header-link" href="https://masumura-lab.jp/dr_gis/" target="_blank" rel="noopener">アーカイブ</a>
+  <button id="login-btn" type="button" class="btn">GitHubトークン</button>
 </header>
 
 <main>
-  <div id="map"></div>
+  <div id="work">
+    <div id="map"></div>
+    <div id="table-panel" hidden>
+      <div id="resizer" title="ドラッグで高さを変更"></div>
+      <div class="table-bar">
+        <strong id="table-name"></strong>
+        <span id="table-count" class="muted"></span>
+        <span class="muted hint">行を押すと地図で表示、セルをダブルクリックで編集</span>
+        <div class="spacer"></div>
+        <label class="inline"><input type="checkbox" id="only-changed"> 変更した行だけ</label>
+        <button id="table-close" type="button" class="btn small" title="表を閉じる">×</button>
+      </div>
+      <div id="table-wrap"><table id="grid"><thead></thead><tbody></tbody></table></div>
+    </div>
+  </div>
+
   <aside id="side">
     <section id="status-box" class="box"></section>
 
     <section class="box" id="tools" hidden>
       <div class="row">
-        <button id="add-btn" type="button">＋ 点を追加</button>
+        <button id="add-btn" type="button" class="btn">＋ 点を追加</button>
+        <button id="table-btn" type="button" class="btn">表</button>
         <input id="search" type="search" placeholder="検索（ID・名称など）">
       </div>
       <ul id="list"></ul>
@@ -35,13 +55,17 @@
     <section class="box" id="editor" hidden>
       <div class="row head">
         <strong id="editor-title"></strong>
-        <button id="close-btn" type="button" title="閉じる">×</button>
+        <button id="close-btn" type="button" class="btn small" title="閉じる">×</button>
       </div>
-      <p class="hint">点はドラッグで移動できます。</p>
+      <div class="row links">
+        <a id="sv-link" target="_blank" rel="noopener">ストリートビュー</a>
+        <a id="gsi-link" target="_blank" rel="noopener">地理院地図</a>
+      </div>
+      <p class="hint">赤いマーカーをドラッグすると位置を動かせます。</p>
       <form id="attr-form"></form>
       <div class="row">
-        <button id="revert-btn" type="button">この点の変更を取り消す</button>
-        <button id="delete-btn" type="button" class="danger">この点を削除</button>
+        <button id="revert-btn" type="button" class="btn">この点の変更を取り消す</button>
+        <button id="delete-btn" type="button" class="btn danger">この点を削除</button>
       </div>
     </section>
 
@@ -51,7 +75,7 @@
       <div id="errors"></div>
       <label>PRのタイトル<input id="pr-title"></label>
       <label>説明（任意）<textarea id="pr-note" rows="3" placeholder="例：2026年12月の現地調査で位置を修正"></textarea></label>
-      <button id="pr-btn" type="button" class="primary">プルリクエストを作成</button>
+      <button id="pr-btn" type="button" class="btn primary">プルリクエストを作成</button>
     </section>
   </aside>
 </main>
@@ -66,10 +90,10 @@
     <label class="inline"><input id="token-remember" type="checkbox" checked> このブラウザに保存する</label>
     <p id="token-user" class="hint"></p>
     <div class="row">
-      <button value="clear" id="token-clear" type="submit">削除</button>
+      <button value="clear" id="token-clear" type="submit" class="btn">削除</button>
       <div class="spacer"></div>
-      <button value="cancel" type="submit">閉じる</button>
-      <button value="save" id="token-save" type="submit" class="primary">保存</button>
+      <button value="cancel" type="submit" class="btn">閉じる</button>
+      <button value="save" id="token-save" type="submit" class="btn primary">保存</button>
     </div>
   </form>
 </dialog>
