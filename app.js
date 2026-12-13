@@ -16,12 +16,94 @@ const state = {
 
 // ---------- GitHub ----------
 
-function token() { return sessionStorage.getItem('drgis-token') || localStorage.getItem('drgis-token') || ''; }
+// ---------- ログイン ----------
+// 「GitHubでログイン」：研究室の GitHub App で承認し、さくらの中継（auth/*.php）でトークンを受け取る。
+// トークンは8時間で切れるので、refresh token（6か月）で自動更新する。
+// アクセスキー（fine-grained PAT）を貼る方法も上級者向けに残す。
+const AUTH_BASE = 'https://masumura-lab.jp/drgis-auth';
 
-async function gh(path, opts = {}) {
+function authStore() { return sessionStorage.getItem('drgis-token') ? sessionStorage : localStorage; }
+function token() { return sessionStorage.getItem('drgis-token') || localStorage.getItem('drgis-token') || ''; }
+function authInfo() { try { return JSON.parse(authStore().getItem('drgis-auth') || 'null'); } catch { return null; } }
+function clearAuth() {
+  for (const st of [localStorage, sessionStorage]) { st.removeItem('drgis-token'); st.removeItem('drgis-auth'); }
+}
+function saveAuth(t, remember) {
+  clearAuth();
+  const st = remember ? localStorage : sessionStorage;
+  st.setItem('drgis-token', t.access_token);
+  if (t.refresh_token) {
+    const now = Date.now();
+    st.setItem('drgis-auth', JSON.stringify({
+      via: 'app', refresh: t.refresh_token,
+      exp: t.expires_in ? now + t.expires_in * 1000 : null,
+      rexp: t.refresh_token_expires_in ? now + t.refresh_token_expires_in * 1000 : null,
+    }));
+  }
+}
+
+let refreshing = null;
+async function refreshToken() {
+  const info = authInfo();
+  if (!info?.refresh) return false;
+  if (!refreshing) refreshing = (async () => {
+    try {
+      const res = await fetch(`${AUTH_BASE}/refresh.php`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refresh_token: info.refresh }),
+      });
+      const t = await res.json();
+      if (!res.ok || !t.access_token) { clearAuth(); return false; }
+      saveAuth(t, authStore() === localStorage);
+      return true;
+    } catch { return false; } finally { refreshing = null; }
+  })();
+  return refreshing;
+}
+
+// 期限の5分前になったら先に更新する
+async function freshToken() {
+  const info = authInfo();
+  if (info?.exp && Date.now() > info.exp - 5 * 60 * 1000) await refreshToken();
+  return token();
+}
+
+function startAppLogin() {
+  // 未送信の変更があるときは、ページを離れる前にブラウザが確認する（beforeunload）
+  const a = new Uint8Array(24); crypto.getRandomValues(a);
+  const st = [...a].map(b => b.toString(16).padStart(2, '0')).join('');
+  sessionStorage.setItem('drgis-auth-state', st);
+  sessionStorage.setItem('drgis-auth-remember', $('token-remember').checked ? '1' : '');
+  const ret = location.href.replace(/#.*$/, '');
+  location.href = `${AUTH_BASE}/login.php?` + new URLSearchParams({ state: st, return: ret });
+}
+
+// GitHub から戻ってきたとき（URL の #drgis-auth=...）にトークンを受け取る
+function receiveAppLogin() {
+  const m = location.hash.match(/drgis-auth=([A-Za-z0-9_-]+)/);
+  if (!m) return null;
+  history.replaceState(null, '', location.href.replace(/#.*$/, ''));
+  let t;
+  try {
+    const b64 = m[1].replace(/-/g, '+').replace(/_/g, '/');
+    t = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(b64), c => c.charCodeAt(0))));
+  } catch { return 'ログインの結果を読み取れませんでした。もう一度お試しください。'; }
+  const st = sessionStorage.getItem('drgis-auth-state');
+  const remember = sessionStorage.getItem('drgis-auth-remember') === '1';
+  sessionStorage.removeItem('drgis-auth-state'); sessionStorage.removeItem('drgis-auth-remember');
+  if (!st || t.state !== st) return 'ログインを確認できませんでした（別の画面から始めた可能性があります）。もう一度お試しください。';
+  if (t.error) return t.error === 'access_denied' ? 'ログインを取りやめました。' : `ログインできませんでした（${t.error_description || t.error}）。`;
+  if (!t.access_token) return 'ログインできませんでした。もう一度お試しください。';
+  saveAuth(t, remember);
+  return '';
+}
+
+async function gh(path, opts = {}, retried = false) {
   const headers = { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', ...(opts.headers || {}) };
-  if (token()) headers.Authorization = `Bearer ${token()}`;
+  const tk = await freshToken();
+  if (tk) headers.Authorization = `Bearer ${tk}`;
   const res = await fetch(path.startsWith('http') ? path : API + path, { cache: 'no-store', ...opts, headers });
+  if (res.status === 401 && !retried && authInfo()?.refresh && await refreshToken()) return gh(path, opts, true);
   if (!res.ok) {
     let msg = res.statusText;
     try { msg = (await res.json()).message || msg; } catch {}
@@ -599,23 +681,27 @@ async function createPr() {
 
 // ---------- トークン ----------
 
-async function openToken() {
+async function openToken(message = '') {
   const dlg = $('token-dialog');
-  $('token-input').value = token();
-  $('token-user').textContent = '';
-  if (token()) gh('/user').then(u => { $('token-user').textContent = `${u.login} としてログインしています`; })
-    .catch(() => { $('token-user').textContent = 'このアクセスキーは使えません（期限切れなど）'; });
+  const viaApp = !!authInfo()?.refresh;
+  $('token-input').value = viaApp ? '' : token();
+  $('token-user').textContent = message;
+  $('token-clear').hidden = !token();
+  if (token() && !message) gh('/user').then(u => { $('token-user').textContent = `${u.login} としてログインしています`; })
+    .catch(() => { $('token-user').textContent = 'ログインの期限が切れています。もう一度ログインしてください。'; });
   dlg.showModal();
 }
+$('app-login').onclick = startAppLogin;
 
 $('token-dialog').addEventListener('close', () => {
   const v = $('token-dialog').returnValue;
   if (v === 'save') {
     const tk = $('token-input').value.trim();
-    localStorage.removeItem('drgis-token'); sessionStorage.removeItem('drgis-token');
-    if (tk) ($('token-remember').checked ? localStorage : sessionStorage).setItem('drgis-token', tk);
+    if (!tk) return;
+    clearAuth();
+    ($('token-remember').checked ? localStorage : sessionStorage).setItem('drgis-token', tk);
   } else if (v === 'clear') {
-    localStorage.removeItem('drgis-token'); sessionStorage.removeItem('drgis-token');
+    clearAuth();
   } else return;
   updateLoginBtn();
   if (state.repo) load(`${state.owner}/${state.repo}`, state.table?.id);
@@ -866,7 +952,7 @@ $('table-select').addEventListener('change', () => {
   }
   load(currentRepoValue, $('table-select').value);
 });
-$('login-btn').onclick = openToken;
+$('login-btn').onclick = () => openToken();
 $('add-btn').onclick = () => setAddMode(!state.addMode);
 $('delete-btn').onclick = deleteSelected;
 $('revert-btn').onclick = () => state.selected && revertRow(core.rowKey(state.selected, state.table.key));
@@ -881,6 +967,8 @@ document.addEventListener('keydown', e => {
 });
 window.addEventListener('beforeunload', e => { if (hasChanges()) e.preventDefault(); });
 
+const loginResult = receiveAppLogin();
+if (loginResult) openToken(loginResult);
 updateLoginBtn();
 if (localStorage.getItem('drgis-table-open') === '1') { $('table-panel').hidden = false; $('table-btn').classList.add('active'); }
 const params = new URLSearchParams(location.search);

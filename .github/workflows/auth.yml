@@ -1,0 +1,73 @@
+# ログイン中継（auth/ の PHP）を、さくらへ転送する。
+# main への push（auth/ かこのファイルの変更）と手動実行で動く。
+#
+# 必要な設定（Organization または このリポジトリの Settings → Secrets and variables → Actions）
+#   Secrets   : SAKURA_SSH_KEY、SAKURA_KNOWN_HOSTS（組織に設定済みのもの）
+#               DRGIS_APP_CLIENT_SECRET（GitHub App の Client secret）
+#   Variables : SAKURA_HOST、SAKURA_USER（組織に設定済みのもの）
+#               DRGIS_APP_CLIENT_ID（GitHub App の Client ID）
+#               AUTH_DEPLOY_DIR（任意。既定 www/lab/drgis-auth → https://masumura-lab.jp/drgis-auth/）
+#               AUTH_ORIGINS（任意。エディタを置く場所。既定 https://masumura-lab.github.io、複数は空白区切り）
+# どれかが未設定なら転送せずに終わる。
+name: auth
+
+on:
+  push:
+    branches: [main]
+    paths: ["auth/**", .github/workflows/auth.yml]
+  workflow_dispatch:
+
+concurrency:
+  group: auth-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      HAS_KEY: ${{ secrets.SAKURA_SSH_KEY != '' && secrets.SAKURA_KNOWN_HOSTS != '' && secrets.DRGIS_APP_CLIENT_SECRET != '' }}
+      HOST: ${{ vars.SAKURA_HOST }}
+      USER_NAME: ${{ vars.SAKURA_USER }}
+      CLIENT_ID: ${{ vars.DRGIS_APP_CLIENT_ID }}
+      DEST: ${{ vars.AUTH_DEPLOY_DIR || 'www/lab/drgis-auth' }}
+      ORIGINS: ${{ vars.AUTH_ORIGINS || 'https://masumura-lab.github.io' }}
+    steps:
+      - name: 設定の確認
+        id: check
+        run: |
+          if [ "$HAS_KEY" != "true" ] || [ -z "$HOST" ] || [ -z "$USER_NAME" ] || [ -z "$CLIENT_ID" ]; then
+            echo "::notice::設定が足りないため、転送しません（SAKURA_SSH_KEY / SAKURA_KNOWN_HOSTS / SAKURA_HOST / SAKURA_USER / DRGIS_APP_CLIENT_ID / DRGIS_APP_CLIENT_SECRET）"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+          case "$DEST" in www/*|~/www/*) ;; *) echo "::error::AUTH_DEPLOY_DIR は www/ 以下を指定してください"; exit 1;; esac
+      - uses: actions/checkout@v4
+        if: steps.check.outputs.skip != 'true'
+      - name: config.php を作る
+        if: steps.check.outputs.skip != 'true'
+        env:
+          CLIENT_SECRET: ${{ secrets.DRGIS_APP_CLIENT_SECRET }}
+        run: |
+          mkdir -p out && cp auth/*.php auth/.htaccess out/ && rm -f out/config.example.php
+          php -r '
+            $o = preg_split("/\s+/", trim(getenv("ORIGINS")));
+            $c = ["client_id" => getenv("CLIENT_ID"), "client_secret" => getenv("CLIENT_SECRET"), "origins" => $o];
+            file_put_contents("out/config.php", "<?php\nreturn " . var_export($c, true) . ";\n");'
+          chmod 600 out/config.php
+          for f in out/*.php; do php -l "$f" >/dev/null; done
+          ls -la out
+      - name: SSH の準備
+        if: steps.check.outputs.skip != 'true'
+        env:
+          KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          KNOWN: ${{ secrets.SAKURA_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/id_deploy && chmod 600 ~/.ssh/id_deploy
+          printf '%s\n' "$KNOWN" > ~/.ssh/known_hosts
+      - name: rsync で転送
+        if: steps.check.outputs.skip != 'true'
+        run: |
+          ssh -i ~/.ssh/id_deploy "$USER_NAME@$HOST" "mkdir -p '$DEST'"
+          rsync -rlptvz --checksum --delete -e "ssh -i ~/.ssh/id_deploy" out/ "$USER_NAME@$HOST:$DEST/"
