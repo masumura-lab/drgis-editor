@@ -7,13 +7,16 @@
 ## 使い方
 
 1. 右上の「GitHubトークン」に、fine-grained personal access token を入れます（下記）。
-2. 上の欄にリポジトリ名を入れて「読み込む」を押します。URLで直接指定することもできます。
+2. 上のプルダウンからデータセットを選びます（GitHubトピック `drgis` が付いたリポジトリ。地図で編集できる表がないものは選べません）。URLで直接指定することもできます。
    `https://masumura-lab.github.io/drgis-editor/?repo=drgis-2026-kumamoto-eq-temporaryhousing`
 3. 地図の点または右の一覧をクリックすると、属性の編集欄が開きます。
    - 値を書き換える（変更した欄は色が付きます）
    - 赤いマーカーをドラッグして位置を動かす（緯度・経度と、地理院地図のURL `map_url` が更新されます）。同じ位置にある他の行も一緒に動かすか確認します
    - 「＋ 点を追加」で地図をクリックして点を追加（IDは連番、全行で同じ値の列は自動で入ります）
    - 「この点を削除」で削除
+   - 「表」ボタンで地図の下に表を開きます。列見出しで並べ替え、行を押すと地図でその点へ移動、セルをダブルクリックで直接編集できます（Enterで確定、Escで取り消し）。境目のドラッグで高さを変えられます
+   - 背景地図は右上で、地理院地図（標準・淡色）、航空写真（地理院・全国最新写真）、OpenStreetMap から選べます
+   - 点を選ぶと「ストリートビュー」（Google マップを別タブで開く。[Maps URLs](https://developers.google.com/maps/documentation/urls/get-started) を使うため API キーは不要）と「地理院地図」のリンクが出ます
 4. 右下の「変更点」で内容を確かめ、「プルリクエストを作成」を押します。
    作業ブランチ `edit/日時-ユーザー名` に CSV をコミットし、変更点の一覧を本文に入れた PR を作ります。
 5. GitHub で PR を確認してマージします。リポジトリの Actions（drgis-workflows）が検証し、版を上げていればリリースします。
@@ -43,7 +46,8 @@ metadata.yml の `tables[]` に `lat_column` と `lon_column` を持つ表（1�
 ビルドは不要です。`python -m http.server` などでこのフォルダを配信して開きます。
 `core.js`（CSVの読み書き・差分・検証）は DOM に依存せず、Node でテストできます。
 
-- 地図：MapLibre GL JS、背景は地理院タイル（淡色地図・写真）
+- 地図：MapLibre GL JS、背景は地理院タイル・OpenStreetMap
+- デザイン：アーカイブサイト（DADS 配色・Noto Sans JP）に合わせる
 - CSV：Papa Parse（読み込んだときの改行コード・BOM・列順・引用符を保って書き戻します）
 - YAML：js-yaml
 
