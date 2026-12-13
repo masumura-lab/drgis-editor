@@ -92,6 +92,7 @@ async function load(repoArg, tableId) {
     state.rows = parsed.rows.map(r => ({ ...r }));
     state.digits = core.coordDigits(parsed.rows, state.table.lat_column);
     state.labelCol = ['name', 'title', 'label'].find(c => parsed.fields.includes(c)) || null;
+    setupLabelSelect();
 
     const params = new URLSearchParams({ repo: owner === DEFAULT_OWNER ? repo : `${owner}/${repo}` });
     if (tables.length > 1) params.set('table', state.table.id);
@@ -156,6 +157,43 @@ class BasemapControl {
 }
 map.addControl(new BasemapControl(), 'top-right');
 
+// 地図上のラベルに使う列（データセットごとにブラウザに記憶）
+class LabelControl {
+  onAdd() {
+    const div = document.createElement('div');
+    div.className = 'maplibregl-ctrl maplibregl-ctrl-group';
+    div.innerHTML = '<select class="basemap" id="label-select" aria-label="ラベル"></select>';
+    div.firstChild.onchange = e => {
+      state.mapLabel = e.target.value;
+      localStorage.setItem(`drgis-label:${state.repo}:${state.table.id}`, state.mapLabel);
+      drawPoints();
+    };
+    return div;
+  }
+  onRemove() {}
+}
+map.addControl(new LabelControl(), 'top-right');
+
+function setupLabelSelect() {
+  const t = state.table;
+  const fill = f => state.origRows.filter(r => r[f] !== '').length;
+  const cands = ['name', 'title', 'label', 'district', 'address'].filter(f => state.fields.includes(f));
+  const best = cands.sort((a, b) => fill(b) - fill(a))[0];
+  const saved = localStorage.getItem(`drgis-label:${state.repo}:${t.id}`);
+  const opts = [['', 'ラベルなし'], ['@key', 'ラベル：ID'], ...state.fields.filter(f => !t.key.includes(f)).map(f => [f, `ラベル：${f}`])];
+  const sel = $('label-select');
+  sel.innerHTML = opts.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('');
+  state.mapLabel = saved !== null && opts.some(([v]) => v === saved) ? saved : (best || '@key');
+  sel.value = state.mapLabel;
+}
+
+function mapLabel(r) {
+  const k = core.rowKey(r, state.table.key);
+  if (!state.mapLabel) return '';
+  if (state.mapLabel === '@key') return k;
+  return r[state.mapLabel] || '';
+}
+
 const mapReady = new Promise(r => map.on('load', r));
 mapReady.then(() => {
   map.addSource('points', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
@@ -168,7 +206,7 @@ mapReady.then(() => {
     },
   });
   map.addLayer({
-    id: 'labels', type: 'symbol', source: 'points', minzoom: 12,
+    id: 'labels', type: 'symbol', source: 'points', minzoom: 11,
     layout: { 'text-field': ['get', '_label'], 'text-font': ['Open Sans Semibold'], 'text-size': 12, 'text-offset': [0, 1.1], 'text-anchor': 'top' },
     paint: { 'text-halo-color': '#fff', 'text-halo-width': 1.5 },
   });
@@ -200,7 +238,7 @@ async function drawPoints(fit) {
     if (r[t.lat_column] === '' || !isFinite(lat) || !isFinite(lon)) return;
     features.push({
       type: 'Feature', geometry: { type: 'Point', coordinates: [lon, lat] },
-      properties: { _i: i, _state: rowState(r, origByKey), _label: (state.labelCol && r[state.labelCol]) || core.rowKey(r, t.key) },
+      properties: { _i: i, _state: rowState(r, origByKey), _label: mapLabel(r) },
     });
   });
   map.getSource('points').setData({ type: 'FeatureCollection', features });
