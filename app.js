@@ -21,7 +21,7 @@ function token() { return sessionStorage.getItem('drgis-token') || localStorage.
 async function gh(path, opts = {}) {
   const headers = { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', ...(opts.headers || {}) };
   if (token()) headers.Authorization = `Bearer ${token()}`;
-  const res = await fetch(path.startsWith('http') ? path : API + path, { ...opts, headers });
+  const res = await fetch(path.startsWith('http') ? path : API + path, { cache: 'no-store', ...opts, headers });
   if (!res.ok) {
     let msg = res.statusText;
     try { msg = (await res.json()).message || msg; } catch {}
@@ -35,9 +35,17 @@ const repoPath = () => `/repos/${state.owner}/${state.repo}`;
 const enc = p => p.split('/').map(encodeURIComponent).join('/');
 
 async function getFile(path, ref) {
+  // 同じURLに Accept だけ変えて2回取ると、ブラウザのキャッシュが JSON を返すことがあるため、
+  // JSON の content（base64）を使い、1MBを超えて空のときだけ raw を取り直す
   const q = `${repoPath()}/contents/${enc(path)}?ref=${encodeURIComponent(ref)}`;
   const info = await gh(q);
-  const text = await gh(q, { raw: true, headers: { Accept: 'application/vnd.github.raw+json' } });
+  let text;
+  if (info.encoding === 'base64' && info.content) {
+    const bin = atob(info.content.replace(/\n/g, ''));
+    text = new TextDecoder().decode(Uint8Array.from(bin, c => c.charCodeAt(0)));
+  } else {
+    text = await gh(q + '&raw=1', { raw: true, headers: { Accept: 'application/vnd.github.raw+json' } });
+  }
   return { sha: info.sha, text };
 }
 
